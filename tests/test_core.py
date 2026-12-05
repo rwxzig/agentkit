@@ -691,3 +691,37 @@ ico_sizes = [16, 32]
     assert big.getpixel((0, 0))[3] < 64, "the tile's rounded corner is transparent"
     assert (tmp_path / "png" / "mark-16.png").exists()
     assert Image.open(tmp_path / "mark.ico").info.get("sizes") == {(16, 16), (32, 32)}
+
+
+def test_plot_texts_wrap_to_their_space_and_groups_keep_names_and_colours():
+    long = "a panel title long enough to run past the edge of a narrow panel and into its neighbour, as it did"
+    wrapped = plot._wrap(long, 3.0, plot.TITLE_PT)
+    assert "\n" in wrapped and max(len(line) for line in wrapped.split("\n")) <= int(3.0 * plot.TITLE_CHARS_PER_INCH)
+    assert plot._wrap("short", 6.0, plot.TITLE_PT) == "short", "a text that fits is left alone"
+    assert plot._wrap(long, 3.0, plot.LEGEND_PT).count("\n") < wrapped.count("\n"), "smaller text fits more"
+    named = {"group": "item", "label": "item {value}", "names": {"1": "here loiter"}}
+    assert plot._group_label(named, 1) == "here loiter", "a name beats the template"
+    assert plot._group_label(named, 2) == "item 2"
+    assert plot._group_label({"group": "item"}, 3) == "item 3"
+    colours = plot.Colours()
+    first, second = colours.of("item", 0), colours.of("item", 1)
+    assert first != second and colours.of("item", 0) == first, "a value keeps its colour in every panel"
+    assert colours.of("item", "0") == first, "the same value read as text or a number"
+
+
+def test_plot_omits_groups_and_skips_groups_with_nothing_to_draw(tmp_path):
+    trace = tmp_path / "t.csv"
+    trace.write_text("t,item,d\n0,-1,nan\n1,0,nan\n2,1,5\n3,1,6\n", encoding="utf-8")
+    drawn = []
+    real = plot._draw
+    plot._draw = lambda ax, xs, ys, style, colour, label, width: drawn.append(label)
+    try:
+        spec = {
+            "source": {"run": {"path": str(trace), "types": {"item": "int"}}},
+            "panel": [{"series": [{"x": "t", "y": "d", "group": "item", "omit": [-1],
+                                   "names": {"0": "leg", "1": "loiter"}}]}],
+        }
+        plot.render(spec, tmp_path / "p.png")
+    finally:
+        plot._draw = real
+    assert drawn == ["loiter"], "-1 omitted; the leg has no distance to draw, so it is neither drawn nor listed"

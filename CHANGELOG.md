@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 (2026-12-05)
+
+`plot` reads at a glance (asked by KRIA's owner: texts overlapped, long lines were cut off, and groups were labelled
+`item 1`, `item 2`).
+
+- Every text is wrapped to the space it has: the figure title to the figure, a panel's title and axis labels to the
+  panel, a legend entry to a third of it. The layout is matplotlib's constrained one, so titles, labels and legends
+  no longer overlap.
+- A grouped series takes `names` (a group value's name, beating the `label` template) and `omit` (values not drawn).
+- A group value keeps one colour in every panel and source; groups are drawn in their natural order.
+- A group with nothing to draw in a panel (its column empty in that phase) is neither drawn nor listed in the legend.
+
 ## 0.1.0 (2026-11-30)
 
 The first version, split from KRIA's `kriadev` (KRIA commit `cac5beae9`).

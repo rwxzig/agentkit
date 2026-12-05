@@ -20,4 +20,4 @@ A project's facts live in its `agentkit.toml` (config.py); its own commands are 
 hand twice becomes a command, with a test.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

@@ -32,6 +32,8 @@ A spec (TOML):
       style = "line"                        # line | scatter | step
       label = "height"                      # or with `group`, a template: "item {value}"
       group = "item"                        # optional: one series per value of this column, each its own colour
+      names = { "0" = "leg to the waypoint", "1" = "loiter" }   # optional: a group value's name (beats `label`)
+      omit = [-1]                           # optional: group values not drawn
       color = "C0"                          # optional (a group colours itself)
       width = 1.0                           # line width or marker size
 
@@ -53,12 +55,17 @@ A spec (TOML):
       x = "t_s"
       column = "mode"
 
+Every text is wrapped to the space it has (a figure title to the figure, a panel's title and labels to the panel, a
+legend entry to a third of it), so none runs into a neighbour or off the edge. A group value keeps one colour in
+every panel and source, so the same item reads the same everywhere.
+
 `quick` builds a one-panel spec from the command line: `--x`, `--y` (comma-separated), `--group`, `--style`,
 `--title`, `--x-label`, `--y-label`, `--hline VALUE[:LABEL]`, `--type COLUMN=TYPE`, `--out`.
 """
 from __future__ import annotations
 
 import math
+import textwrap
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -72,6 +79,29 @@ from .table import Table, load  # noqa: E402
 
 STYLES = ("line", "scatter", "step")
 BAND_COLOURS = ["#dfe9f5", "#f5e6d8", "#e3f1de", "#f1dede", "#e8e0f2", "#f3f0d4"]
+# Characters per inch of a text at matplotlib's default title size (12 pt): an average glyph is about 0.55 em wide,
+# 72 points to the inch. Labels (10 pt) and legend entries (8 pt) fit proportionally more.
+TITLE_CHARS_PER_INCH = 72 / (0.55 * 12)
+TITLE_PT, LABEL_PT, LEGEND_PT = 12, 10, 8
+# A legend takes at most this share of its panel's width before its entries wrap.
+LEGEND_SHARE = 1 / 3
+
+
+def _wrap(text: str, inches: float, points: float) -> str:
+    """`text` broken into lines that fit `inches` at `points`; each line of it wrapped on its own."""
+    width = max(12, int(inches * TITLE_CHARS_PER_INCH * TITLE_PT / points))
+    return "\n".join(textwrap.fill(line, width) if line else line for line in str(text).split("\n"))
+
+
+class Colours:
+    """One colour per (group column, value) across the figure, so an item keeps its colour in every panel."""
+
+    def __init__(self) -> None:
+        self._of: dict[tuple[str, str], str] = {}
+
+    def of(self, column: str, value: Any) -> str:
+        key = (column, str(value))
+        return self._of.setdefault(key, f"C{len(self._of) % 10}")
 
 
 def _finite(values: list[Any]) -> list[float]:
@@ -100,19 +130,42 @@ def _draw(ax, xs: list[float], ys: list[float], style: str, colour: str | None, 
         ax.plot(xs, ys, lw=width if width is not None else 1.0, color=colour, label=label)
 
 
-def _series(ax, tables: dict[str, Table], panel: dict[str, Any], series: dict[str, Any], where: str) -> None:
+def _group_label(series: dict[str, Any], value: Any) -> str:
+    """A group's legend text: its name from `names`, else the `label` template, else `<column> <value>`."""
+    names = {str(k): v for k, v in series.get("names", {}).items()}
+    if str(value) in names:
+        return names[str(value)]
+    label = series.get("label")
+    return label.format(value=value) if label else f"{series['group']} {value}"
+
+
+def _series(ax, tables: dict[str, Table], panel: dict[str, Any], series: dict[str, Any], where: str,
+            colours: Colours) -> None:
     table = _source(tables, series, where)
     x, y = series.get("x", panel.get("x")), series["y"]
     style = series.get("style", panel.get("style", "line"))
     width = series.get("width")
     label = series.get("label")
     if "group" in series:
-        for index, (value, part) in enumerate(table.groups(series["group"])):
-            text = label.format(value=value) if label else f"{series['group']} {value}"
-            colour = f"C{index % 10}"
-            _draw(ax, _finite(part.column(x)), _finite(part.column(y)), style, colour, text, width)
+        omit = {str(v) for v in series.get("omit", [])}
+        for value, part in sorted(table.groups(series["group"]), key=lambda group: _order(group[0])):
+            if str(value) in omit:
+                continue
+            xs, ys = _finite(part.column(x)), _finite(part.column(y))
+            colour = colours.of(series["group"], value)
+            # A group with no point to draw here (its column is empty in this phase) is neither drawn nor listed.
+            if not any(math.isfinite(a) and math.isfinite(b) for a, b in zip(xs, ys)):
+                continue
+            _draw(ax, xs, ys, style, colour, _group_label(series, value), width)
     else:
         _draw(ax, _finite(table.column(x)), _finite(table.column(y)), style, series.get("color"), label, width)
+
+
+def _order(value: Any) -> tuple[int, float, str]:
+    """Group values in their natural order: numbers by value, before text."""
+    if isinstance(value, (int, float)) and not (isinstance(value, float) and math.isnan(value)):
+        return (0, float(value), "")
+    return (1, 0.0, str(value))
 
 
 def _circle_shapes(tables: dict[str, Table], circle: dict[str, Any], where: str) -> list[tuple[float, float, float]]:
@@ -155,12 +208,15 @@ def render(spec: dict[str, Any], out: Path) -> Path:
     columns = int(spec.get("columns", len(panels)))
     rows = math.ceil(len(panels) / columns)
     size = spec.get("size", [6.5 * columns, 5.0 * rows])
-    fig, axes = plt.subplots(rows, columns, figsize=tuple(size), squeeze=False)
+    # Constrained layout keeps the figure title, the panel titles, the labels and the legends from overlapping.
+    fig, axes = plt.subplots(rows, columns, figsize=tuple(size), squeeze=False, layout="constrained")
+    panel_in, panel_tall_in = float(size[0]) / columns, float(size[1]) / rows
+    colours = Colours()
     for index, panel in enumerate(panels):
         ax = axes[index // columns][index % columns]
         where = f"panel {index + 1}"
         for series in panel.get("series", []):
-            _series(ax, tables, panel, series, where)
+            _series(ax, tables, panel, series, where, colours)
         for line in panel.get("hline", []):
             ax.axhline(line["y"], color=line.get("color", "r"), ls=line.get("style", "--"), lw=1.0, label=line.get("label"))
         for line in panel.get("vline", []):
@@ -173,9 +229,12 @@ def render(spec: dict[str, Any], out: Path) -> Path:
                         label=circle.get("label") if n == 0 else None)
         for band in panel.get("band", []):
             _bands(ax, tables, band, where)
-        for key, setter in (("title", ax.set_title), ("x_label", ax.set_xlabel), ("y_label", ax.set_ylabel)):
-            if key in panel:
-                setter(panel[key])
+        if "title" in panel:
+            ax.set_title(_wrap(panel["title"], panel_in, TITLE_PT), fontsize=TITLE_PT)
+        if "x_label" in panel:
+            ax.set_xlabel(_wrap(panel["x_label"], panel_in, LABEL_PT))
+        if "y_label" in panel:
+            ax.set_ylabel(_wrap(panel["y_label"], panel_tall_in, LABEL_PT))
         if "x_lim" in panel:
             ax.set_xlim(*panel["x_lim"])
         if "y_lim" in panel:
@@ -184,14 +243,15 @@ def render(spec: dict[str, Any], out: Path) -> Path:
             ax.set_aspect(panel["aspect"])
         if panel.get("grid", True):
             ax.grid(True, alpha=0.3)
-        if panel.get("legend", True) and ax.get_legend_handles_labels()[1]:
-            ax.legend(markerscale=4, fontsize=8)
+        handles, labels = ax.get_legend_handles_labels()
+        if panel.get("legend", True) and labels:
+            wrapped = [_wrap(text, panel_in * LEGEND_SHARE, LEGEND_PT) for text in labels]
+            ax.legend(handles, wrapped, markerscale=4, fontsize=LEGEND_PT, framealpha=0.85)
     for index in range(len(panels), rows * columns):
         axes[index // columns][index % columns].set_visible(False)
     if "title" in spec:
-        fig.suptitle(spec["title"])
+        fig.suptitle(_wrap(spec["title"], float(size[0]), TITLE_PT + 1), fontsize=TITLE_PT + 1)
     out.parent.mkdir(parents=True, exist_ok=True)
-    fig.tight_layout()
     fig.savefig(out, dpi=spec.get("dpi", 80))
     plt.close(fig)
     print(out.as_posix())

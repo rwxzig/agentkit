@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentkit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Commands an AI coding agent uses in place of one-off scripts and hand edits, each keeping a guarantee"
 requires-python = ">=3.11"
 dependencies = []
