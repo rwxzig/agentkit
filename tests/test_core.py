@@ -725,3 +725,14 @@ def test_plot_omits_groups_and_skips_groups_with_nothing_to_draw(tmp_path):
     finally:
         plot._draw = real
     assert drawn == ["loiter"], "-1 omitted; the leg has no distance to draw, so it is neither drawn nor listed"
+
+
+def test_a_quiet_cargo_failure_is_killed_not_broken(repo, monkeypatch):
+    """`cargo test -q` names a failed test as `path --- FAILED`, with no `test path ... FAILED` line."""
+    source = repo / "lib.rs"
+    source.write_text("let good = 1;\n", encoding="utf-8")
+    output = ("running 2 tests\ntests::guards_it --- FAILED\n.\n\nfailures:\n    tests::guards_it\n\n"
+              "test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out\n")
+    monkeypatch.setattr(mutant.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 101, output, ""))
+    outcome = mutant.run_one(mutant.Mutant("quiet", "lib.rs", "good", "bad", ["cargo"]), repo, repo, 1)
+    assert (outcome.verdict, outcome.failed_tests) == ("KILLED", ["tests::guards_it"])

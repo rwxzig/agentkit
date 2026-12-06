@@ -29,8 +29,9 @@ from pathlib import Path
 
 from .textfile import Snapshot, TextFile, refuse_read_only, repo_root, scratch_dir
 
-# The failed tests' names in cargo's output (`test path ... FAILED`) and pytest's (`FAILED path::test - why`).
-FAILED_TEST = re.compile(r"^(?:test (\S+) \.\.\. FAILED|FAILED (\S+))", re.MULTILINE)
+# The failed tests' names in cargo's output (`test path ... FAILED`, or `path --- FAILED` under `cargo test -q`) and
+# pytest's (`FAILED path::test - why`).
+FAILED_TEST = re.compile(r"^(?:test (\S+) \.\.\. FAILED|FAILED (\S+)|(\S+) --- FAILED)", re.MULTILINE)
 # Tests that ran at all: cargo's per-test lines and pytest's summary counts.
 RAN_TEST = re.compile(r"^test \S+ \.\.\. (?:ok|FAILED)|\b[1-9]\d* (?:passed|failed)\b", re.MULTILINE)
 
@@ -88,7 +89,7 @@ def run_one(mutant: Mutant, root: Path, logs: Path, index: int) -> Outcome:
         snapshot.restore()
         if not snapshot.intact():
             raise SystemExit(f"could not restore {path}: stop and check it by hand")
-    failed = [cargo or pytest for cargo, pytest in FAILED_TEST.findall(output)]
+    failed = ["".join(names) for names in FAILED_TEST.findall(output)]
     if not RAN_TEST.search(output) or (result.returncode != 0 and not failed):
         verdict = "BROKEN"
     else:
