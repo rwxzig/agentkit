@@ -767,3 +767,16 @@ def test_a_quiet_cargo_failure_is_killed_not_broken(repo, monkeypatch):
     monkeypatch.setattr(mutant.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 101, output, ""))
     outcome = mutant.run_one(mutant.Mutant("quiet", "lib.rs", "good", "bad", ["cargo"]), repo, repo, 1)
     assert (outcome.verdict, outcome.failed_tests) == ("KILLED", ["tests::guards_it"])
+
+
+def test_table_rms_interpolates_the_reference_on_aligned_clocks(tmp_path, capsys):
+    # The reference on seconds, the measured series on milliseconds offset by 1 s: y = 2x against y = 2x + 0.5 in a
+    # window, so the difference is exactly 0.5 there; the reference is interpolated between its samples.
+    reference = tmp_path / "truth.csv"
+    reference.write_text("t_s,v\n" + "".join(f"{t},{2 * t}\n" for t in range(0, 11)))
+    measured = tmp_path / "estimate.csv"
+    measured.write_text("t_ms,v\n" + "".join(f"{1000 + 250 * k},{2 * (0.25 * k) + 0.5}\n" for k in range(0, 41)))
+    result = tablecmd.rms(f"{measured}:t_ms:v:-1:0.001", f"{reference}:t_s:v", start=2.0, end=6.0)
+    assert result["samples"] == 17
+    assert abs(result["rms"] - 0.5) < 1e-9 and abs(result["mean"] - 0.5) < 1e-9
+    assert "rms 0.5000" in capsys.readouterr().out

@@ -119,6 +119,11 @@ def main(argv: list[str] | None = None, prog: str = "agentkit") -> int:
     describe.add_argument("--filter", help="keep the rows where this expression is true")
     describe.add_argument("--derive", action="append", default=[], metavar="NAME=EXPR",
                           help="a new column from an expression, before the filter (repeatable)")
+    rms = table_kinds.add_parser("rms", help="RMS of one series' difference from another, interpolated")
+    rms.add_argument("measured", help="PATH:X:Y[:X_OFFSET[:X_SCALE]]")
+    rms.add_argument("reference", help="PATH:X:Y[:X_OFFSET[:X_SCALE]], interpolated at the measured x")
+    rms.add_argument("--from", dest="start", type=float, help="the window's start on the measured x")
+    rms.add_argument("--to", dest="end", type=float, help="the window's end on the measured x")
 
     handlers = layers.register(settings, commands) if settings else {}
 
@@ -218,6 +223,8 @@ def main(argv: list[str] | None = None, prog: str = "agentkit") -> int:
         if args.kind == "describe":
             module.describe(args.csv, [c for c in args.cols.split(",") if c], _types(args.type), args.filter,
                             _derive(args.derive))
+        elif args.kind == "rms":
+            module.rms(args.measured, args.reference, args.start, args.end)
         else:
             module.changes(args.csv, args.by, [c for c in args.show.split(",") if c], _types(args.type))
         return 0
