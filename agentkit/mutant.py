@@ -14,7 +14,9 @@ A mutant is KILLED when its test command fails with a failing test, and the repo
 WHICH test caught it); BROKEN when the command failed without running a test (a build or link error: a locked test
 binary from a second cargo, 2026-11-25, or a mutant that does not compile) or ran none (a filter that selects nothing):
 it proves nothing about the tests; SURVIVED when it passes; INVALID when `old` does not occur exactly once (a mutant that injects nothing, the CRLF
-non-injection trap). The file's bytes are restored after every mutant and its modification time set to now, so the
+non-injection trap); BASELINE when its test command fails, or runs no test, on the unmutated tree. Each distinct
+command runs once unmutated before its first mutant: a test that already fails "kills" every mutant and proves nothing
+(2026-12-15: a rewritten selector test failed on the real code and was read as killing three mutants). The file's bytes are restored after every mutant and its modification time set to now, so the
 next build compiles the real source again (restoring the old time left the mutant's build current, and later tests
 ran the mutated code, 2026-11-25); the run stops if a restore cannot be confirmed. Logs go to
 `target/scratch/mutants-<spec name>/`. Exit status: 1 when any mutant survived or was invalid.
@@ -48,7 +50,7 @@ class Mutant:
 @dataclass
 class Outcome:
     mutant: Mutant
-    verdict: str  # KILLED, SURVIVED, BROKEN, INVALID
+    verdict: str  # KILLED, SURVIVED, BROKEN, INVALID, BASELINE
     failed_tests: list[str]
     log: Path | None
 
@@ -97,12 +99,26 @@ def run_one(mutant: Mutant, root: Path, logs: Path, index: int) -> Outcome:
     return Outcome(mutant, verdict, failed, log)
 
 
+def baseline_passes(test: list[str], root: Path, log: Path) -> bool:
+    """Whether `test` passes, having run a test, on the unmutated tree."""
+    result = subprocess.run(test, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    output = result.stdout + result.stderr
+    log.write_text(f"$ {' '.join(test)}\nexit {result.returncode}\n\n{output}", encoding="utf-8")
+    return result.returncode == 0 and RAN_TEST.search(output) is not None
+
+
 def run(spec: Path, root: Path | None = None) -> list[Outcome]:
     root = root or repo_root(spec.parent)
     logs = scratch_dir(f"mutants-{spec.stem}", root)
     outcomes = []
+    baselines: dict[tuple[str, ...], tuple[bool, Path]] = {}
     for index, mutant in enumerate(load(spec), 1):
-        outcome = run_one(mutant, root, logs, index)
+        key = tuple(mutant.test)
+        if key not in baselines:
+            log = logs / f"baseline-{len(baselines) + 1:02d}.log"
+            baselines[key] = (baseline_passes(mutant.test, root, log), log)
+        passes, baseline_log = baselines[key]
+        outcome = run_one(mutant, root, logs, index) if passes else Outcome(mutant, "BASELINE", [], baseline_log)
         outcomes.append(outcome)
         caught = f": {', '.join(outcome.failed_tests)}" if outcome.failed_tests else ""
         print(f"{outcome.verdict:8} {mutant.name}{caught}")

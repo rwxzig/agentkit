@@ -153,7 +153,7 @@ def main(argv: list[str] | None = None, prog: str = "agentkit") -> int:
         from . import mutant as module
 
         outcomes = module.run(args.spec)
-        return 0 if all(o.verdict == "KILLED" for o in outcomes) else 1  # SURVIVED, BROKEN or INVALID fail the run
+        return 0 if all(o.verdict == "KILLED" for o in outcomes) else 1  # SURVIVED, BROKEN, INVALID or BASELINE fail the run
     if args.command == "plot":
         from . import plot as module
 

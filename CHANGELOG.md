@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `mutant` runs each distinct test command once on the unmutated tree first; a command that fails there, or runs no
+  test, marks its mutants BASELINE (they prove nothing) instead of reading the failure as a kill. Found in KRIA
+  (2026-12-15): a rewritten test failed on the real code and was read as killing three mutants.
+
 ## 0.2.0 (2026-12-05)
 
 `plot` reads at a glance (asked by KRIA's owner: texts overlapped, long lines were cut off, and groups were labelled

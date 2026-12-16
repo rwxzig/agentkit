@@ -163,7 +163,14 @@ def test_a_mutant_whose_test_command_runs_no_test_is_broken_not_killed(repo):
     source = repo / "lib.rs"
     source.write_text("let good = 1;\n", encoding="utf-8")
     script = repo / "build_fails.py"
-    script.write_text("import sys\nprint('error: linking with `link.exe` failed')\nsys.exit(101)\n", encoding="utf-8")
+    script.write_text(
+        "import sys\n"
+        "if 'bad' in open('lib.rs', encoding='utf-8').read():\n"
+        "    print('error: linking with `link.exe` failed')\n"
+        "    sys.exit(101)\n"
+        "print('test tests::guards_it ... ok')\n",
+        encoding="utf-8",
+    )
     command = f"'{sys.executable}', '{script}'"
     outcomes = mutant.run(spec(repo / "m.toml", f"""
 [defaults]
@@ -176,6 +183,30 @@ new = "let bad = 1;"
 """), root=repo)
     assert [o.verdict for o in outcomes] == ["BROKEN"], "a build failure proves nothing about the tests"
     assert source.read_text(encoding="utf-8") == "let good = 1;\n", "restored"
+
+
+def test_a_test_that_fails_unmutated_kills_nothing(repo):
+    source = repo / "lib.rs"
+    source.write_text("let good = 1;\n", encoding="utf-8")
+    script = repo / "always_fails.py"
+    script.write_text("import sys\nprint('test tests::wrong ... FAILED')\nsys.exit(101)\n", encoding="utf-8")
+    command = f"'{sys.executable}', '{script}'"
+    outcomes = mutant.run(spec(repo / "m.toml", f"""
+[defaults]
+test = [{command}]
+[[mutant]]
+name = "one"
+path = "lib.rs"
+old = "let good = 1;"
+new = "let bad = 1;"
+[[mutant]]
+name = "two"
+path = "lib.rs"
+old = "good"
+new = "worse"
+"""), root=repo)
+    assert [o.verdict for o in outcomes] == ["BASELINE", "BASELINE"], "a failing baseline proves nothing"
+    assert source.read_text(encoding="utf-8") == "let good = 1;\n", "never mutated"
 
 
 def test_a_successful_empty_cargo_filter_is_broken_not_survived(repo, monkeypatch):
