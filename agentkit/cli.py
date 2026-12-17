@@ -94,6 +94,10 @@ def main(argv: list[str] | None = None, prog: str = "agentkit") -> int:
                         help="an edit spec applied to HEAD's version of each file it names")
     commit.add_argument("--gitlink", action="append", default=[], help="a submodule whose current HEAD is recorded")
 
+    fmt = commands.add_parser("fmt", help="the formatter's hunks on your own changed lines only, file by file")
+    fmt.add_argument("files", nargs="+", type=Path)
+    fmt.add_argument("--base", default="HEAD", help="lines changed since this revision are yours (default HEAD)")
+
     log = commands.add_parser("log", help="a log's end, its lines matching a pattern, or its test totals")
     log.add_argument("file", type=Path)
     log.add_argument("--tail", type=int, help="the last N lines (default 20 when nothing else is asked)")
@@ -209,6 +213,10 @@ def main(argv: list[str] | None = None, prog: str = "agentkit") -> int:
 
         module.run(args.message, args.file, args.spec, args.gitlink)
         return 0
+    if args.command == "fmt":
+        from . import fmt as module
+
+        return module.run(args.files, args.base)
     if args.command == "log":
         from . import logcmd as module
 

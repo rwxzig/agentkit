@@ -7,6 +7,7 @@ Commands (each documented in its module):
 
   edit, rename, new    exact replacements, whole-word renames and templated files from TOML specs  (edit, rename, new)
   commit               commit only your own lines: whole files, specs applied to HEAD, gitlinks     (commit)
+  fmt                  the formatter's hunks on your own changed lines only, never whole files     (fmt)
   test                 one test run (cargo or pytest), its results and failures in a few lines      (testcmd)
   mutant, probe        hand mutants and temporary probes: apply, run, report, always restore         (mutant, probe)
   gates                a named set of gates, one at a time, a table                                  (gates)

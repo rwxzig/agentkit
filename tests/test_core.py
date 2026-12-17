@@ -11,6 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from agentkit import fmt  # noqa: E402
 from agentkit import commit, edit, gates, logcmd, logocmd, memory, mutant, new, plot, probe, record, rename, table, tablecmd, testcmd  # noqa: E402
 from agentkit.textfile import Snapshot, TextFile  # noqa: E402
 
@@ -780,3 +781,52 @@ def test_table_rms_interpolates_the_reference_on_aligned_clocks(tmp_path, capsys
     assert result["samples"] == 17
     assert abs(result["rms"] - 0.5) < 1e-9 and abs(result["mean"] - 0.5) < 1e-9
     assert "rms 0.5000" in capsys.readouterr().out
+
+
+def test_fmt_applies_only_the_hunks_on_changed_lines(tmp_path):
+    # A repository with a CRLF file whose line 2 is someone else's unformatted line and line 4 ours, changed since
+    # HEAD; the check suggests a hunk on each (one of them two changes between context), only ours is taken.
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("config", "user.email", "t@example.invalid")
+    git("config", "user.name", "t")
+    source = tmp_path / "a.rs"
+    source.write_bytes(b"fn a() {\r\n    let x=1;\r\n}\r\nfn b() {}\r\n")
+    git("add", "a.rs")
+    git("commit", "-q", "-m", "base")
+    source.write_bytes(b"fn a() {\r\n    let x=1;\r\n}\r\nfn b() { let y=2; let z=3; }\r\n")
+    check = (
+        f"Diff in {source}:2:\n-    let x=1;\n+    let x = 1;\n }}\n"
+        f"Diff in {source}:4:\n-fn b() {{ let y=2; let z=3; }}\n+fn b() {{\n+    let y = 2;\n+    let z = 3;\n+}}\n"
+        f"Diff in {tmp_path / 'child.rs'}:1:\n-x\n+y\n"
+    )
+    hunks = fmt.parse_check(check, source)
+    assert [h.start for h in hunks] == [2, 4], "the child module's hunk is not the file's"
+    cwd = os.getcwd()
+    os.chdir(tmp_path)
+    try:
+        changed = fmt.changed_lines(source, "HEAD", tmp_path)
+    finally:
+        os.chdir(cwd)
+    assert changed == {4}
+    assert fmt.apply(source, hunks, changed) == 1
+    assert source.read_bytes() == b"fn a() {\r\n    let x=1;\r\n}\r\nfn b() {\r\n    let y = 2;\r\n    let z = 3;\r\n}\r\n"
+
+
+def test_fmt_hunk_with_two_changes_replaces_its_whole_span():
+    hunk = fmt.Hunk(10, [" a", "-b", "+B", " c", "-d", "+D1", "+D2", " e"])
+    assert hunk.replaced() == (10, 15, ["a", "B", "c", "D1", "D2", "e"], {11, 13})
+
+
+def test_fmt_refuses_half_a_reorder(tmp_path):
+    # rustfmt sorting `mod` lines prints the removal apart from the insertion: the removal alone, on a changed line,
+    # must not be taken (it dropped five module declarations once).
+    source = tmp_path / "m.rs"
+    source.write_text("mod b;\nmod a;\nmod c;\n")
+    removal = fmt.Hunk(1, ["-mod b;", " mod a;"])
+    assert not removal.layout_only()
+    assert fmt.apply(source, [removal], {1}) == 0
+    assert source.read_text() == "mod b;\nmod a;\nmod c;\n"
+    assert fmt.Hunk(1, ["-f(a,b)", "+f(", "+    a,", "+    b,", "+)"]).layout_only(), "a rewrap with a trailing comma"
