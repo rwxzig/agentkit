@@ -32,10 +32,12 @@ from pathlib import Path
 from .textfile import Snapshot, TextFile, refuse_read_only, repo_root, scratch_dir
 
 # The failed tests' names in cargo's output (`test path ... FAILED`, or `path --- FAILED` under `cargo test -q`) and
-# pytest's (`FAILED path::test - why`).
-FAILED_TEST = re.compile(r"^(?:test (\S+) \.\.\. FAILED|FAILED (\S+)|(\S+) --- FAILED)", re.MULTILINE)
-# Tests that ran at all: cargo's per-test lines and pytest's summary counts.
-RAN_TEST = re.compile(r"^test \S+ \.\.\. (?:ok|FAILED)|\b[1-9]\d* (?:passed|failed)\b", re.MULTILINE)
+# pytest's (`FAILED path::test - why`), and unittest's (`FAIL: name (path)`, or `ERROR:` when the test raised; its
+# loader's own error is a module that does not import, so no test of it ran).
+FAILED_TEST = re.compile(r"^(?:test (\S+) \.\.\. FAILED|FAILED ([^\s(]\S*)|(\S+) --- FAILED"
+                         r"|(?:FAIL|ERROR): (\S+) \((?!unittest\.loader))", re.MULTILINE)
+# Tests that ran at all: cargo's per-test lines, and pytest's and unittest's summary counts.
+RAN_TEST = re.compile(r"^test \S+ \.\.\. (?:ok|FAILED)|\b[1-9]\d* (?:passed|failed)\b|^Ran [1-9]\d* tests? in ", re.MULTILINE)
 
 
 @dataclass

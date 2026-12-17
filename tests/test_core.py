@@ -160,6 +160,39 @@ new = "x"
     assert source.stat().st_mtime_ns > 3_000_000_000, "touched: the next build compiles the restored source"
 
 
+def test_a_mutant_is_graded_by_a_unittest_suite(repo):
+    (repo / "lib.py").write_text("GOOD = 1\nOTHER = 2\n", encoding="utf-8")
+    (repo / "test_lib.py").write_text("import unittest, lib\nclass T(unittest.TestCase):\n"
+                                      "    def test_good(self):\n        self.assertEqual(lib.GOOD, 1)\n", encoding="utf-8")
+    command = ", ".join(f"'{part}'" for part in [sys.executable, "-B", "-m", "unittest", "test_lib"])
+    outcomes = mutant.run(spec(repo / "m.toml", f"""
+[defaults]
+test = [{command}]
+[[mutant]]
+name = "fails"
+path = "lib.py"
+old = "GOOD = 1"
+new = "GOOD = 10"
+[[mutant]]
+name = "raises"
+path = "lib.py"
+old = "GOOD = 1"
+new = "GOAD = 1"
+[[mutant]]
+name = "does not import"
+path = "lib.py"
+old = "GOOD = 1"
+new = "GOOD ="
+[[mutant]]
+name = "uncaught"
+path = "lib.py"
+old = "OTHER = 2"
+new = "OTHER = 3"
+"""), root=repo)
+    assert [o.verdict for o in outcomes] == ["KILLED", "KILLED", "BROKEN", "SURVIVED"]
+    assert outcomes[0].failed_tests == ["test_good"]
+
+
 def test_a_mutant_whose_test_command_runs_no_test_is_broken_not_killed(repo):
     source = repo / "lib.rs"
     source.write_text("let good = 1;\n", encoding="utf-8")
