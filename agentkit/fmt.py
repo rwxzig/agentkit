@@ -93,9 +93,13 @@ def _same(a: Path, b: Path) -> bool:
         return False
 
 
-def changed_lines(path: Path, base: str, root: Path) -> set[int] | None:
-    """The file's lines changed since `base` (1-based, in the working tree), or None for an untracked file (all)."""
-    relative = path.resolve().relative_to(root.resolve()).as_posix()
+def changed_lines(path: Path, base: str) -> set[int] | None:
+    """The file's lines changed since `base` (1-based, in the working tree), or None for an untracked file (all).
+    Asked of the repository the file is in: to its parent, every file of a submodule is untracked."""
+    path = path.resolve()
+    root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=path.parent, check=True,
+                               capture_output=True, text=True, encoding="utf-8").stdout.strip()).resolve()
+    relative = path.relative_to(root).as_posix()
     tracked = subprocess.run(["git", "ls-files", "--error-unmatch", relative], cwd=root, capture_output=True)
     if tracked.returncode != 0:
         return None
@@ -141,7 +145,7 @@ def run(files: list[Path], base: str = "HEAD", check: list[str] | None = None) -
         result = subprocess.run([*(check or RUSTFMT_CHECK), str(path)], cwd=root, capture_output=True, text=True,
                                 encoding="utf-8")
         hunks = parse_check(result.stdout, path)
-        taken = apply(path, hunks, changed_lines(path, base, root))
+        taken = apply(path, hunks, changed_lines(path, base))
         print(f"{path}: {taken} of {len(hunks)} hunks (yours)")
         total += taken
     return 0

@@ -804,15 +804,26 @@ def test_fmt_applies_only_the_hunks_on_changed_lines(tmp_path):
     )
     hunks = fmt.parse_check(check, source)
     assert [h.start for h in hunks] == [2, 4], "the child module's hunk is not the file's"
-    cwd = os.getcwd()
-    os.chdir(tmp_path)
-    try:
-        changed = fmt.changed_lines(source, "HEAD", tmp_path)
-    finally:
-        os.chdir(cwd)
+    changed = fmt.changed_lines(source, "HEAD")
     assert changed == {4}
     assert fmt.apply(source, hunks, changed) == 1
     assert source.read_bytes() == b"fn a() {\r\n    let x=1;\r\n}\r\nfn b() {\r\n    let y = 2;\r\n    let z = 3;\r\n}\r\n"
+
+
+def test_fmt_reads_a_submodule_file_from_its_own_repository(tmp_path):
+    # To the outer repository the file is untracked, which means "every line is yours": whole files were reformatted.
+    inner = tmp_path / "module"
+    inner.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    source = inner / "a.rs"
+    source.write_bytes(b"one\ntwo\n")
+    for args in (["init", "-q"], ["add", "a.rs"],
+                 ["-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "base"]):
+        subprocess.run(["git", *args], cwd=inner, check=True, capture_output=True)
+    source.write_bytes(b"one\nTWO\n")
+    assert fmt.changed_lines(source, "HEAD") == {2}
+    (inner / "new.rs").write_bytes(b"x\n")
+    assert fmt.changed_lines(inner / "new.rs", "HEAD") is None
 
 
 def test_fmt_hunk_with_two_changes_replaces_its_whole_span():
