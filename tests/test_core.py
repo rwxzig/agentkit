@@ -859,6 +859,21 @@ def test_fmt_reads_a_submodule_file_from_its_own_repository(tmp_path):
     assert fmt.changed_lines(inner / "new.rs", "HEAD") is None
 
 
+def test_fmt_refuses_a_hunk_that_reflows_lines_you_did_not_change(tmp_path):
+    # One entry added to a table: rustfmt's hunk rewrapped every entry of it. Your line alone is not enough to take it.
+    source = tmp_path / "t.rs"
+    table = "a(1),\\nb(2),\\nc(3),\\nd(4),\\nmine(5),\\n"
+    source.write_text(table)
+    reflow = fmt.Hunk(1, ["-a(1),", "-b(2),", "-c(3),", "-d(4),", "-mine(5),", "+a(1), b(2), c(3), d(4), mine(5),"])
+    assert reflow.layout_only()
+    assert fmt.apply(source, [reflow], {5}) == 0
+    assert source.read_text() == table
+    # Your own rewrap, with a bracket line beside it, is still taken.
+    own = fmt.Hunk(1, ["-f(a,b)", "-;", "+f(a, b);"])
+    source.write_text("f(a,b)\\n;\\n")
+    assert fmt.apply(source, [own], {1}) == 1
+
+
 def test_fmt_hunk_with_two_changes_replaces_its_whole_span():
     hunk = fmt.Hunk(10, [" a", "-b", "+B", " c", "-d", "+D1", "+D2", " e"])
     assert hunk.replaced() == (10, 15, ["a", "B", "c", "D1", "D2", "e"], {11, 13})

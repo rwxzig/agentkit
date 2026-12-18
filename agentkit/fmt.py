@@ -10,7 +10,9 @@ named file are taken: a child module's hunks are left alone.
 The formatter's check output is read as rustfmt prints it: `Diff in PATH:LINE:` and then the hunk's lines, each
 prefixed `-` (the file's line), `+` (the formatted line) or a space (context), LINE being the first of the hunk in
 the file. A hunk is taken when one of the file lines it replaces, or the line it inserts at, was changed, and only
-when it changes layout alone (whitespace and commas): a reorder is refused and reported. The file keeps its line
+when it changes layout alone (whitespace and commas): a reorder is refused and reported. A hunk that rewrites more
+lines you did not change than you did, past `FOREIGN_LINES_ALLOWED`, is refused and reported too: rustfmt reflows a
+whole expression around one changed line. The file keeps its line
 endings (`textfile.TextFile`).
 """
 from __future__ import annotations
@@ -23,6 +25,10 @@ from pathlib import Path
 from .textfile import TextFile, repo_root
 
 RUSTFMT_CHECK = ["rustfmt", "--edition", "2024", "--check", "--color", "never"]
+# Lines a taken hunk may rewrite beyond the ones you changed, when it rewrites no more of them than of yours: the
+# brackets and neighbours of your own rewrap. A hunk past both reflows someone else's expression around your line (one
+# entry added to a table once rewrote the whole 260-line table) and is refused.
+FOREIGN_LINES_ALLOWED = 3
 DIFF_HEADER = re.compile(r"^Diff in (?P<path>.*):(?P<line>\d+):\s*$")
 HUNK_RANGE = re.compile(r"^@@ -\d+(?:,\d+)? \+(?P<start>\d+)(?:,(?P<count>\d+))? @@")
 
@@ -126,6 +132,10 @@ def apply(path: Path, hunks: list[Hunk], changed: set[int] | None) -> int:
     for hunk in sorted(hunks, key=lambda h: h.start, reverse=True):
         first, end, replacement, touched = hunk.replaced()
         if changed is not None and not (touched & changed):
+            continue
+        foreign = len(touched - changed) if changed is not None else 0
+        if foreign > max(FOREIGN_LINES_ALLOWED, len(touched & (changed or set()))):
+            print(f"{path}:{hunk.start}: skipped, it rewrites {foreign} lines you did not change: format yours by hand")
             continue
         if not hunk.layout_only():
             print(f"{path}:{hunk.start}: skipped, not layout only (a reorder): format it by hand")

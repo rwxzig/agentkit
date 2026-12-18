@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `fmt` refuses a hunk that rewrites more lines you did not change than you did, past three: rustfmt reflows a whole
+  expression around one changed line. Found in KRIA (2026-12-18): one entry added to a parameter table rewrote all
+  260 lines of it.
 - `mutant` runs each distinct test command once on the unmutated tree first; a command that fails there, or runs no
   test, marks its mutants BASELINE (they prove nothing) instead of reading the failure as a kill. Found in KRIA
   (2026-12-15): a rewritten test failed on the real code and was read as killing three mutants.
