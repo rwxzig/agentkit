@@ -843,6 +843,19 @@ def test_fmt_applies_only_the_hunks_on_changed_lines(tmp_path):
     assert source.read_bytes() == b"fn a() {\r\n    let x=1;\r\n}\r\nfn b() {\r\n    let y = 2;\r\n    let z = 3;\r\n}\r\n"
 
 
+def test_fmt_takes_a_path_from_a_subfolder_and_reports_a_formatter_that_failed(repo, monkeypatch, capsys):
+    # The formatter runs from the root: a path relative to a subfolder reached it as no file, and its error read as
+    # "0 of 0 hunks", a formatted file.
+    folder = repo / "src"
+    folder.mkdir()
+    (folder / "a.rs").write_text("x\\n")
+    monkeypatch.chdir(folder)
+    exists = [sys.executable, "-c", "import os, sys; sys.exit(0 if os.path.isfile(sys.argv[1]) else 'no such file')"]
+    assert fmt.run([Path("a.rs")], check=exists) == 0
+    assert fmt.run([Path("missing.rs")], check=exists) == 1
+    assert "the formatter failed: no such file" in capsys.readouterr().out
+
+
 def test_fmt_reads_a_submodule_file_from_its_own_repository(tmp_path):
     # To the outer repository the file is untracked, which means "every line is yours": whole files were reformatted.
     inner = tmp_path / "module"
