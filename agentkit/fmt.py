@@ -152,9 +152,14 @@ def run(files: list[Path], base: str = "HEAD", check: list[str] | None = None) -
     root = repo_root()
     total = 0
     for path in files:
-        result = subprocess.run([*(check or RUSTFMT_CHECK), str(path)], cwd=root, capture_output=True, text=True,
-                                encoding="utf-8")
+        # Resolved here: the formatter runs from the root, where a path given from a subfolder names no file.
+        result = subprocess.run([*(check or RUSTFMT_CHECK), str(path.resolve())], cwd=root, capture_output=True,
+                                text=True, encoding="utf-8")
         hunks = parse_check(result.stdout, path)
+        if result.returncode != 0 and "Diff in " not in result.stdout:
+            # It failed instead of suggesting anything: "0 of 0 hunks" would read as a formatted file.
+            print(f"{path}: the formatter failed: {result.stderr.strip()}")
+            return 1
         taken = apply(path, hunks, changed_lines(path, base))
         print(f"{path}: {taken} of {len(hunks)} hunks (yours)")
         total += taken
